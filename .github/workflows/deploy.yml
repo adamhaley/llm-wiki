@@ -1,0 +1,22 @@
+name: Deploy
+
+on:
+  push:
+    branches: [ main ]
+
+# One deploy at a time, so two quick merges can't race on the droplet's checkout.
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy scripts to the vault host
+        uses: appleboy/ssh-action@v1.2.1
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSHKEY }}
+          fingerprint: ${{ secrets.HOST_FINGERPRINT }}
+          # The droplet's key runs scripts/deploy.sh whatever is sent here.
+          script: deploy
