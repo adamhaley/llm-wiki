@@ -1,9 +1,10 @@
 // n8n Code node "Build digest" in "LLM Wiki Daily Digest".
-// Maps `wiki_tool.py digest` JSON (the SSH node's stdout) onto the generic
-// Send Digest Email shape (n8n/digest-email/README.md). Presentation lives in
-// that sub-workflow; this node only decides what to say.
+// Maps `wiki_tool.py digest` JSON (the SSH node's stdout) and today's and
+// tomorrow's Google Calendar events (this node's input, one item per event)
+// onto the generic Send Digest Email shape (n8n/digest-email/README.md).
+// Presentation lives in that sub-workflow; this node only decides what to say.
 
-const run = $input.first().json;
+const run = $('Read vault digest').first().json;
 if (run.code !== 0) throw new Error(`Digest failed (exit ${run.code}): ${run.stdout || run.stderr}`);
 const d = JSON.parse(run.stdout);
 
@@ -23,6 +24,61 @@ function activityBadge(lastActivity) {
   const text = days === 0 ? 'Active today' : `${days}d since last activity`;
   return { text, tone: days >= STALE_DAYS ? 'bad' : days >= QUIET_DAYS ? 'warn' : 'good' };
 }
+
+// ── Calendar: today and tomorrow ──────────────────────────────────────────
+// "Get events" runs once per calendar listed in the "Calendars" node, which
+// gives each calendar's label ('' for the main one). It continues on error,
+// so a failed calendar arrives as an item with `error`, not a failed run.
+
+const TZ = 'America/Los_Angeles';
+const calendarLabels = Object.fromEntries($('Calendars').first().json.calendars.map(c => [c.id, c.label]));
+const ymd = date => date.toLocaleDateString('en-CA', { timeZone: TZ });
+const todayYmd = ymd(new Date());
+const tomorrowYmd = ymd(new Date(Date.now() + 86400000));
+const eventItems = $input.all().map(i => i.json);
+const calendarFailed = eventItems.some(e => e.error);
+
+const events = eventItems
+  .filter(e => e.start && e.status !== 'cancelled')
+  .filter(e => !(e.attendees ?? []).some(a => a.self && a.responseStatus === 'declined'))
+  .map(e => {
+    const allDay = Boolean(e.start.date);
+    const start = allDay ? null : new Date(e.start.dateTime);
+    const label = calendarLabels[e.organizer?.email] ?? '';
+    return {
+      // Bills first, then other all-day events, then timed events by start time
+      rank: label === 'Bills' ? 0 : allDay ? 1 : 2,
+      start,
+      // All-day events end the day after their last day (Google's exclusive end)
+      days: allDay
+        ? [todayYmd, tomorrowYmd].filter(day => e.start.date <= day && day < e.end.date)
+        : [ymd(start) < todayYmd ? todayYmd : ymd(start)],
+      item: {
+        text: [allDay ? null : start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ }), e.summary || '(No title)', e.location]
+          .filter(Boolean).join(' · '),
+        href: e.htmlLink,
+        tags: [...(allDay ? [{ text: 'All day', tone: 'amber' }] : []), ...(label ? [label] : [])],
+      },
+    };
+  });
+
+function eventsOn(day) {
+  const list = events
+    .filter(e => e.days.includes(day))
+    .sort((a, b) => a.rank - b.rank || (a.start ?? 0) - (b.start ?? 0))
+    .map(e => e.item);
+  return list.length ? list : ['Nothing on the calendar'];
+}
+
+const dayLabel = (prefix, day) => `${prefix} · ${new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}`;
+const calendarCard = {
+  title: 'Calendar',
+  groups: [
+    ...(calendarFailed ? [{ items: [{ text: 'Couldn\'t read every calendar: check the Google Calendar credential in n8n.', tags: [{ text: 'Error', tone: 'amber' }] }] }] : []),
+    { label: dayLabel('Today', todayYmd), items: eventsOn(todayYmd) },
+    { label: dayLabel('Tomorrow', tomorrowYmd), items: eventsOn(tomorrowYmd) },
+  ],
+};
 
 const planItem = (plan, slug) => ({ text: plan.title, href: obsidian(plan.path), tags: slug ? [slug] : [{ text: plan.status, tone: statusTone[plan.status] }] });
 const plansWith = status => d.projects.flatMap(p => p.plans.filter(x => x.status === status).map(x => planItem(x, p.slug)));
@@ -50,6 +106,7 @@ return [{
     subtitle: `${plural(todoCount, 'open to-do')} · ${plural(planCount, 'open plan')} · ${plural(d.projects.length, 'project')} · ${today}`,
     sections: [
       { tone: 'attention', cards: needsYou.groups.some(g => g.items.length) ? [needsYou] : [] },
+      { cards: [calendarCard] },
       {
         heading: 'New research',
         cards: d.research.answered.length
@@ -72,6 +129,6 @@ return [{
         ],
       },
     ],
-    footer: 'From the second brain (wiki/todo.md, project plans, research) · LLM Wiki Daily Digest in n8n',
+    footer: 'From the second brain (wiki/todo.md, project plans, research) and Google Calendar · LLM Wiki Daily Digest in n8n',
   },
 }];

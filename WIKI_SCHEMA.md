@@ -380,7 +380,7 @@ The n8n workflows never pull. A push to `main` runs `.github/workflows/deploy.ym
 
 ## Daily Digest (n8n)
 
-`python3 scripts/wiki_tool.py digest` prints everything outstanding as JSON: unchecked `wiki/PICKUP.md` items, open `wiki/todo.md` items grouped by their `project:` prefix, open plans (`planned`, `ready`, `in-progress`), research answered in the last day or `failed`, and each project's last activity (the newest dated note under `wiki/projects/{project}/`). The n8n workflow **LLM Wiki Daily Digest** runs it on the droplet every morning, maps it onto the generic email shape in `n8n/daily-digest-build.js`, and hands that to the reusable **Send Digest Email** sub-workflow (`n8n/digest-email/`), which any other workflow can also call.
+`python3 scripts/wiki_tool.py digest` prints everything outstanding as JSON: unchecked `wiki/PICKUP.md` items, open `wiki/todo.md` items grouped by their `project:` prefix, open plans (`planned`, `ready`, `in-progress`), research answered in the last day or `failed`, and each project's last activity (the newest dated note under `wiki/projects/{project}/`). The n8n workflow **LLM Wiki Daily Digest** runs it on the droplet every morning at 7:00 Los Angeles time, reads today's and tomorrow's Google Calendar events (the calendars are listed in its **Calendars** node; Bills sort first in each day), maps both onto the generic email shape in `n8n/daily-digest-build.js`, and hands that to the reusable **Send Digest Email** sub-workflow (`n8n/digest-email/`), which any other workflow can also call.
 
 ## Synthesis Prep Workflow
 
