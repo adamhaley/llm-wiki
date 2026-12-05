@@ -25,6 +25,11 @@ trap 'rm -rf "$LOCK_DIR"' EXIT
 
 cd "$REPO_DIR"
 
+# The agent's permission rules (e.g. Edit(./wiki/research/**)) resolve against its
+# working directory, so a `cd` in one of its Bash calls would move the fence and
+# deny every later write. Keep it at the repo root.
+export CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1
+
 if [[ -z "${RESEARCH_AGENT_COMMAND:-}" ]]; then
   log "skip: RESEARCH_AGENT_COMMAND is not set"
   exit 0
@@ -57,10 +62,11 @@ while IFS= read -r NOTE; do
   log "researching $NOTE"
   NOTE="$(python3 scripts/wiki_tool.py research claim --file "$NOTE")"
   PROMPT="${PROMPT_TEMPLATE//__NOTE__/$NOTE}"
-  if printf "%s\n" "$PROMPT" | sh -c "$RESEARCH_AGENT_COMMAND" >>"$LOG_FILE" 2>&1; then
+  if printf "%s\n" "$PROMPT" | sh -c "$RESEARCH_AGENT_COMMAND" >>"$LOG_FILE" 2>&1 &&
+    grep -qx "status: done" "$NOTE"; then
     log "ok: $NOTE"
   else
-    log "error: agent failed on $NOTE"
+    log "error: agent failed or left $NOTE unfinished"
     python3 scripts/wiki_tool.py research set-status --file "$NOTE" --status failed >>"$LOG_FILE"
   fi
 done <<<"$PENDING"
