@@ -1309,6 +1309,42 @@ def unchecked_items(path: Path) -> list[str]:
     return [match.group(1).strip() for match in re.finditer(r"(?m)^- \[ \] (.+)$", path.read_text(encoding="utf-8"))]
 
 
+PICKUP_ITEM_RE = re.compile(r"^- \[([ xX])\] (.+)$")
+PICKUP_QUESTION_RE = re.compile(r"^\s+- ❓\s*\(agent, (\d{4}-\d{2}-\d{2})\):\s*(.+)$")
+PICKUP_ANSWER_RE = re.compile(r"^\s+- A:\s*\S")
+
+
+def pickup_items(path: Path) -> list[dict[str, Any]]:
+    """Unchecked PICKUP.md items, each with the agent's questions that no `A:` line answers yet.
+
+    The daily triage agent asks under an item as `  - ❓ (agent, YYYY-MM-DD): question`; Adam
+    answers with an indented `  - A: answer` after it. An item with an open question waits."""
+    if not path.exists():
+        return []
+    items: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        item = PICKUP_ITEM_RE.match(line)
+        if item:
+            current = {"text": item.group(2).strip(), "open_questions": []} if item.group(1) == " " else None
+            if current:
+                items.append(current)
+        elif line.strip() and not line[0].isspace():
+            current = None
+        elif current is not None:
+            question = PICKUP_QUESTION_RE.match(line)
+            if question:
+                current["open_questions"].append({"asked": question.group(1), "question": question.group(2).strip()})
+            elif PICKUP_ANSWER_RE.match(line) and current["open_questions"]:
+                current["open_questions"].pop()
+    return items
+
+
+def command_pickup(_: argparse.Namespace) -> int:
+    print(json.dumps(pickup_items(WIKI_DIR / "PICKUP.md")))
+    return 0
+
+
 def note_title(path: Path, frontmatter: dict[str, Any], body: str) -> str:
     heading = re.search(r"(?m)^# (.+)$", body)
     return str(frontmatter.get("title") or (heading.group(1) if heading else path.stem)).strip()
@@ -1354,6 +1390,8 @@ def digest_data(as_of: date) -> dict[str, Any]:
     return {
         "date": as_of.isoformat(),
         "pickup": unchecked_items(WIKI_DIR / "PICKUP.md"),
+        "pickup_questions": [{"item": item["text"], **question}
+                             for item in pickup_items(WIKI_DIR / "PICKUP.md") for question in item["open_questions"]],
         "research": {"answered": answered, "failed": failed},
         # Most recently active first: the digest is about current projects.
         "projects": sorted(projects.values(), key=lambda project: project["last_activity"] or "", reverse=True),
@@ -1670,6 +1708,7 @@ def build_parser() -> argparse.ArgumentParser:
         "content": command_content,
         "research": command_research,
         "digest": command_digest,
+        "pickup": command_pickup,
     }
 
     subparsers.add_parser("doctor")
@@ -1746,6 +1785,7 @@ def build_parser() -> argparse.ArgumentParser:
     content_promote_parser.add_argument("--channel", help="output only, e.g. newsletter / x-thread / blog")
 
     subparsers.add_parser("digest", help="print outstanding todos, plans and research as JSON for the daily email")
+    subparsers.add_parser("pickup", help="print unchecked PICKUP.md items and their unanswered agent questions as JSON")
     research_parser = subparsers.add_parser("research")
     research_subparsers = research_parser.add_subparsers(dest="action", required=True)
     research_pending_parser = research_subparsers.add_parser("pending", help="print waiting research notes as JSON")

@@ -375,3 +375,22 @@ class DigestTest(unittest.TestCase):
               "plans": [{"title": "Open plan", "status": "in-progress", "path": "projects/alpha/plans/2020-01-01.md"}]},
              ["no project here"]),
         )
+
+
+class PickupTest(unittest.TestCase):
+    def test_items_keep_only_unanswered_agent_questions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "PICKUP.md"
+            path.write_text(
+                "# Pickup\n\n"
+                "- [x] Done thing\n  - ❓ (agent, 2020-01-01): ignored, item is checked\n"
+                "- [ ] Answered\n  - ❓ (agent, 2020-01-01): Which repo?\n  - A: ahmedia\n"
+                "- [ ] Waiting\n  - a note\n  - ❓ (agent, 2020-01-02): Which month?\n"
+                "- [ ] Fresh\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(wiki_tool.pickup_items(path), [
+                {"text": "Answered", "open_questions": []},
+                {"text": "Waiting", "open_questions": [{"asked": "2020-01-02", "question": "Which month?"}]},
+                {"text": "Fresh", "open_questions": []},
+            ])
