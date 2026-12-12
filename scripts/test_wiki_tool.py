@@ -394,3 +394,24 @@ class PickupTest(unittest.TestCase):
                 {"text": "Waiting", "open_questions": [{"asked": "2020-01-02", "question": "Which month?"}]},
                 {"text": "Fresh", "open_questions": []},
             ])
+
+
+class IndexSummaryTest(unittest.TestCase):
+    def test_long_summary_is_cut_at_a_word_with_links_as_text(self) -> None:
+        summary = "See [the plan](plans/x.md) and [[notes/y|Y]]. " + "word " * 60
+        short = wiki_tool.index_summary(summary)
+        self.assertEqual((short[:22], len(short) <= wiki_tool.INDEX_SUMMARY_MAX_CHARS + 1, short[-1]),
+                         ("See the plan and Y. wo", True, "…"))
+
+    def test_time_stamp_and_filler_summaries_are_dropped(self) -> None:
+        self.assertEqual([wiki_tool.index_summary(s) for s in ("5:42 PM", "lorem ipsum", "Short.")], ["", "", "Short."])
+
+    def test_root_index_lists_journal_entries_as_links_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            wiki = Path(tmp)
+            note = wiki_tool.Note(path=wiki / "journal" / "2020-01-01.md", rel_path="wiki/journal/2020-01-01.md",
+                                  title="2020 01 01", note_type="journal", frontmatter={}, summary="A long day. " * 30)
+            with mock.patch.object(wiki_tool, "WIKI_DIR", wiki), \
+                    mock.patch.object(wiki_tool, "catalog_dir_key", return_value="journal"):
+                wiki_tool.build_root_index([note])
+            self.assertIn("- [2020 01 01](journal/2020-01-01.md)\n", (wiki / "index.md").read_text())
