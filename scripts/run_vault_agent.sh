@@ -20,8 +20,10 @@ EXIT_BUSY=75
 
 # The fence: read anything in this checkout, edit wiki/ except Adam's journal, run only
 # wiki_tool.py, search the web. No git, no other repos, nothing outside this checkout.
-# Edit rules cover every file-writing tool, and deny rules win over allow rules.
-DEFAULT_AGENT_COMMAND='claude -p --allowedTools "Read(./**),Edit(./wiki/**),Bash(python3 scripts/wiki_tool.py *),WebSearch,WebFetch" --disallowedTools "Edit(./wiki/journal/**)"'
+# Edit rules cover every file-writing tool, and deny rules win over allow rules. No sub-agents
+# (each re-reads everything at full cost against Adam's 5-hour limit) and no wake-ups (a
+# headless run can't resume).
+DEFAULT_AGENT_COMMAND='claude -p --allowedTools "Read(./**),Edit(./wiki/**),Bash(python3 scripts/wiki_tool.py *),WebSearch,WebFetch" --disallowedTools "Edit(./wiki/journal/**)" Agent ScheduleWakeup'
 VAULT_AGENT_COMMAND="${VAULT_AGENT_COMMAND:-$DEFAULT_AGENT_COMMAND}"
 
 if [[ $# -ne 1 ]] || ! INSTRUCTION="$(printf "%s" "$1" | base64 -d 2>/dev/null)" ||
