@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs one instruction from Adam against the vault with a fenced headless agent.
-# Called by the n8n workflow "LLM Wiki Vault Agent" (Telegram "vault ...") on the droplet;
+# Called by the n8n workflows "LLM Wiki Vault Agent" (Telegram "vault ...") and, through
+# run_pickup_triage.sh, "LLM Wiki Pickup Triage" on the droplet;
 # see WIKI_SCHEMA.md > Vault Agent (n8n).
 #
 # Usage: scripts/run_vault_agent.sh <instruction, base64-encoded>
@@ -53,7 +54,7 @@ ls -1t "$SNAPSHOT_DIR"/vault-agent-*.tgz | tail -n +"$((SNAPSHOTS_KEPT + 1))" | 
 read -r -d '' PROMPT <<'PROMPT' || true
 Working directory: this repo (the llm-wiki vault, Adam's second brain). Read WIKI_SCHEMA.md first, then the README of any folder you write into.
 
-Adam sent the instruction below from his phone. Carry it out in the vault.
+Adam sent the instruction below, from his phone or through a scheduled job he set up. Carry it out in the vault.
 
 - Follow the vault's conventions: frontmatter, project routing under wiki/projects/, and python3 scripts/wiki_tool.py for to-dos, plan status, content and logging wherever it has a command.
 - Check what exists before creating anything (python3 scripts/wiki_tool.py search-catalog --query "<terms>"), and prefer updating an existing note to making a near-duplicate.

@@ -90,6 +90,7 @@ const inProgress = plansWith('in-progress');
 const needsYou = {
   title: 'Needs you',
   groups: [
+    { label: 'Pickup questions (answer with an A: line under them, or vault answer ...)', items: (d.pickup_questions || []).map(q => ({ text: `❓ ${q.question}`, tags: [{ text: q.item.slice(0, 60), tone: 'amber' }] })) },
     { label: 'Pickup list', items: d.pickup },
     { label: 'Research that failed (set status: queued to retry)', items: d.research.failed.map(r => ({ text: r.title, href: obsidian(r.path) })) },
     { label: 'Plans ready to run', items: plansWith('ready') },
