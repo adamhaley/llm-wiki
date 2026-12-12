@@ -727,6 +727,31 @@ def root_inbox_files() -> list[Path]:
     return files
 
 
+INDEX_SUMMARY_MAX_CHARS = 140
+# Dated captures: the root index lists them as links only; their folder index keeps a summary.
+ROOT_INDEX_LINK_ONLY = {"journal", "field-reports"}
+FILLER_SUMMARY_RE = re.compile(r"^(\d{1,2}:\d{2}\s*[AP]M|lorem ipsum\b.*)$", re.IGNORECASE)
+MARKDOWN_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+WIKILINK_RE = re.compile(r"\[\[(?:[^\]|]+\|)?([^\]]+)\]\]")
+
+
+def index_summary(summary: str) -> str:
+    """A note's summary shortened for an index entry, so indexes link to notes instead of copying
+    them. Links become their text (a cut can't break one); time stamps and filler become ''."""
+    text = WIKILINK_RE.sub(r"\1", MARKDOWN_LINK_RE.sub(r"\1", summary))
+    text = " ".join(text.split())
+    if FILLER_SUMMARY_RE.match(text):
+        return ""
+    if len(text) <= INDEX_SUMMARY_MAX_CHARS:
+        return text
+    cut = text[:INDEX_SUMMARY_MAX_CHARS].rsplit(" ", 1)[0]
+    return cut.rstrip(" ,;:.-") + "…"
+
+
+def index_entry(title: str, link: str, summary: str) -> str:
+    return f"- [{title}]({link})" + (f": {summary}" if summary else "")
+
+
 def build_folder_index(folder_name: str, notes: list[Note]) -> None:
     folder = WIKI_DIR / folder_name
     # Self-heal a missing catalog dir: most of wiki/ is gitignored, so nested
@@ -744,9 +769,7 @@ def build_folder_index(folder_name: str, notes: list[Note]) -> None:
         lines.extend(["No notes yet.", ""])
     else:
         for note in notes:
-            relative_link = note.path.name
-            summary = note.summary or "No summary yet."
-            lines.append(f"- [{note.title}]({relative_link}): {summary}")
+            lines.append(index_entry(note.title, note.path.name, index_summary(note.summary)))
         lines.append("")
     index_path.write_text("\n".join(lines), encoding="utf-8")
 
@@ -799,9 +822,8 @@ def build_root_index(notes: list[Note]) -> None:
             lines.append(f"- {EMPTY_MESSAGES.get(folder_name, f'No {label.lower()} pages yet.')}")
         else:
             for note in entries:
-                relative = note.path.relative_to(WIKI_DIR).as_posix()
-                summary = note.summary or "No summary yet."
-                lines.append(f"- [{note.title}]({relative}): {summary}")
+                summary = "" if folder_name in ROOT_INDEX_LINK_ONLY else index_summary(note.summary)
+                lines.append(index_entry(note.title, note.path.relative_to(WIKI_DIR).as_posix(), summary))
         lines.append("")
 
     lines.extend(
