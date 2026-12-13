@@ -356,6 +356,10 @@ class ContentPipelineTest(unittest.TestCase):
         with self.assertRaisesRegex(wiki_tool.WikiError, "status `\\(missing\\)`"):
             self.run_cli("lint")
 
+    def test_lint_passes_an_idle_developing_idea(self) -> None:
+        self.write_idea("stalled", "developing", updated="2000-01-01")
+        self.assertEqual(self.run_cli("lint"), 0)
+
     def test_content_status_accepts_everything_the_commands_produce(self) -> None:
         self.run_cli("content", "new", "--slug", "clean-one")
         self.run_cli("content", "promote", "--slug", "clean-one", "--to", "draft")

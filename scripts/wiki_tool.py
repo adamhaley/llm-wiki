@@ -925,7 +925,8 @@ def command_lint(_: argparse.Namespace) -> int:
             if isinstance(tags, list) and "source" not in tags:
                 errors.append(f"{note.rel_path}: source notes should include the `source` tag")
 
-    errors.extend(content_problems(content_items(), DEFAULT_STALE_DAYS))
+    # Structural checks only: an idle idea is a nudge for `content status`, not a lint failure.
+    errors.extend(content_problems(content_items(), stale_days=None))
 
     if errors:
         raise WikiError("\n".join(errors))
@@ -1522,10 +1523,10 @@ def content_items() -> list[ContentItem]:
     return items
 
 
-def content_problems(items: list[ContentItem], stale_days: int) -> list[str]:
+def content_problems(items: list[ContentItem], stale_days: int | None) -> list[str]:
+    """Structural problems, plus idle developing ideas unless stale_days is None."""
     problems: list[str] = []
     idea_slugs = {item.slug for item in items if item.stage == "idea"}
-    cutoff = date.fromisoformat(TODAY) - timedelta(days=stale_days)
 
     for item in sorted(items, key=lambda entry: entry.note.rel_path):
         note, stage = item.note, item.stage
@@ -1556,8 +1557,9 @@ def content_problems(items: list[ContentItem], stale_days: int) -> list[str]:
             problems.append(f"{item.note.rel_path}: status `drafted` but no draft for slug `{item.slug}`")
             continue
         # `raw` is the idea bank and may sit indefinitely; only in-flight ideas go stale.
-        if status != "developing":
+        if status != "developing" or stale_days is None:
             continue
+        cutoff = date.fromisoformat(TODAY) - timedelta(days=stale_days)
         touched = str(item.note.frontmatter.get("updated") or item.note.frontmatter.get("created") or "").strip()
         try:
             if date.fromisoformat(touched) < cutoff:
@@ -1567,7 +1569,6 @@ def content_problems(items: list[ContentItem], stale_days: int) -> list[str]:
     return problems
 
 
-DEFAULT_STALE_DAYS = 30
 SLUG_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 # Status the previous stage moves to once the next stage exists.
 ADVANCED_STATUS = {"idea": "drafted", "draft": "ready"}
@@ -1815,7 +1816,7 @@ def build_parser() -> argparse.ArgumentParser:
     content_subparsers = content_parser.add_subparsers(dest="action", required=True)
     content_status_parser = content_subparsers.add_parser("status")
     content_status_parser.add_argument(
-        "--stale-days", type=int, default=DEFAULT_STALE_DAYS, help="flag developing ideas with no draft older than this"
+        "--stale-days", type=int, default=30, help="flag developing ideas with no draft older than this"
     )
     content_new_parser = content_subparsers.add_parser("new")
     content_new_parser.add_argument("--slug", required=True, help="kebab-case join key, also the filename")
