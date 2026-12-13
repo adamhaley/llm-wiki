@@ -572,6 +572,12 @@ def cross_link_candidates(max_per_file: int = 25) -> list[dict[str, str]]:
     results: list[dict[str, str]] = []
     for source in notes:
         body = note_body(source.path)
+        linked_paths = {
+            (source.path.parent / unquote(target.split("#", 1)[0].strip())).resolve()
+            for _, target in MARKDOWN_LINK_PATTERN.findall(body)
+            if "://" not in target
+        }
+        linked_stems = {target.strip().lower() for target in WIKILINK_TARGET_PATTERN.findall(body)}
         found_targets: set[str] = set()
         per_file = 0
         in_fence = False
@@ -588,6 +594,8 @@ def cross_link_candidates(max_per_file: int = 25) -> list[dict[str, str]]:
                 matched_text = match.group(1)
                 target_note, canonical_name = targets[matched_text.lower()]
                 if target_note.rel_path == source.rel_path:
+                    continue
+                if target_note.path.resolve() in linked_paths or target_note.path.stem.lower() in linked_stems:
                     continue
                 dedup_key = target_note.rel_path
                 if dedup_key in found_targets:

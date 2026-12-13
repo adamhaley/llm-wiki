@@ -184,6 +184,35 @@ class OrphanCandidatesTest(unittest.TestCase):
         self.assertNotIn("wiki/pages/target.md", orphans)
 
 
+class CrossLinkCandidatesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.wiki = root / "wiki"
+        (self.wiki / "pages").mkdir(parents=True)
+        for name, value in {"ROOT": root, "WIKI_DIR": self.wiki}.items():
+            patcher = mock.patch.object(wiki_tool, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.write_page("widget-guide", "Widget Guide", "Target page.")
+
+    def write_page(self, slug: str, title: str, body: str) -> None:
+        (self.wiki / "pages" / f"{slug}.md").write_text(f"---\ntitle: {title}\ntype: page\n---\n\n{body}\n", encoding="utf-8")
+
+    def sources(self) -> set[str]:
+        return {candidate["source"] for candidate in wiki_tool.cross_link_candidates()}
+
+    def test_a_mention_without_a_link_is_a_candidate(self) -> None:
+        self.write_page("plain", "Plain", "Read the Widget Guide today.")
+        self.assertEqual(self.sources(), {"wiki/pages/plain.md"})
+
+    def test_a_note_already_linking_to_the_target_is_skipped(self) -> None:
+        self.write_page("by-path", "By Path", "Read the Widget Guide ([guide](widget-guide.md)).")
+        self.write_page("by-name", "By Name", "Read the Widget Guide, see [[widget-guide]].")
+        self.assertEqual(self.sources(), set())
+
+
 class DeadLinkCandidatesTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
