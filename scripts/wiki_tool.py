@@ -504,9 +504,11 @@ def orphan_candidates() -> list[dict[str, str]]:
     for relative in inbound_counts:
         stem_to_relative.setdefault(Path(relative).stem.lower(), relative)
 
-    for note in notes:
-        body = note_body(note.path)
-        base = note.path.parent
+    # Project session logs and plans aren't catalog notes, but their links still count.
+    source_paths = [note.path for note in notes] + sorted((WIKI_DIR / "projects").rglob("*.md"))
+    for source_path in source_paths:
+        body = note_body(source_path)
+        base = source_path.parent
         for _, target in link_pattern.findall(body):
             if "://" in target or target.startswith("#"):
                 continue
@@ -522,7 +524,7 @@ def orphan_candidates() -> list[dict[str, str]]:
             if not key or key not in stem_to_relative:
                 continue
             relative = stem_to_relative[key]
-            if relative == note.path.relative_to(WIKI_DIR).as_posix():
+            if relative == source_path.relative_to(WIKI_DIR).as_posix():
                 continue
             inbound_counts[relative] += 1
 

@@ -183,6 +183,14 @@ class OrphanCandidatesTest(unittest.TestCase):
         orphans = {orphan["path"] for orphan in wiki_tool.orphan_candidates()}
         self.assertNotIn("wiki/pages/target.md", orphans)
 
+    def test_a_link_from_a_project_session_log_counts_as_inbound(self) -> None:
+        self.write_page("target", "Nothing links out from here.")
+        log_dir = self.wiki / "projects" / "demo" / "session-logs"
+        log_dir.mkdir(parents=True)
+        (log_dir / "2020-01-01.md").write_text("- Wrote [[target]].\n", encoding="utf-8")
+        orphans = {orphan["path"] for orphan in wiki_tool.orphan_candidates()}
+        self.assertNotIn("wiki/pages/target.md", orphans)
+
 
 class CrossLinkCandidatesTest(unittest.TestCase):
     def setUp(self) -> None:
