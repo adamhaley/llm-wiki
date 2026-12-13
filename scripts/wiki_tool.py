@@ -914,6 +914,8 @@ def command_lint(_: argparse.Namespace) -> int:
             if isinstance(tags, list) and "source" not in tags:
                 errors.append(f"{note.rel_path}: source notes should include the `source` tag")
 
+    errors.extend(content_problems(content_items(), DEFAULT_STALE_DAYS))
+
     if errors:
         raise WikiError("\n".join(errors))
     print("lint=ok")
@@ -1554,6 +1556,7 @@ def content_problems(items: list[ContentItem], stale_days: int) -> list[str]:
     return problems
 
 
+DEFAULT_STALE_DAYS = 30
 SLUG_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 # Status the previous stage moves to once the next stage exists.
 ADVANCED_STATUS = {"idea": "drafted", "draft": "ready"}
@@ -1801,7 +1804,7 @@ def build_parser() -> argparse.ArgumentParser:
     content_subparsers = content_parser.add_subparsers(dest="action", required=True)
     content_status_parser = content_subparsers.add_parser("status")
     content_status_parser.add_argument(
-        "--stale-days", type=int, default=30, help="flag developing ideas with no draft older than this"
+        "--stale-days", type=int, default=DEFAULT_STALE_DAYS, help="flag developing ideas with no draft older than this"
     )
     content_new_parser = content_subparsers.add_parser("new")
     content_new_parser.add_argument("--slug", required=True, help="kebab-case join key, also the filename")

@@ -291,6 +291,11 @@ class ContentPipelineTest(unittest.TestCase):
         problems = wiki_tool.content_problems(wiki_tool.content_items(), stale_days=30)
         self.assertTrue(any("idle since 2000-01-01" in problem for problem in problems))
 
+    def test_lint_reports_a_content_idea_with_no_frontmatter(self) -> None:
+        wiki_tool.content_path("idea", "bare").write_text("# Just a heading\n", encoding="utf-8")
+        with self.assertRaisesRegex(wiki_tool.WikiError, "status `\\(missing\\)`"):
+            self.run_cli("lint")
+
     def test_content_status_accepts_everything_the_commands_produce(self) -> None:
         self.run_cli("content", "new", "--slug", "clean-one")
         self.run_cli("content", "promote", "--slug", "clean-one", "--to", "draft")
