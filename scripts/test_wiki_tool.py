@@ -184,6 +184,29 @@ class OrphanCandidatesTest(unittest.TestCase):
         self.assertNotIn("wiki/pages/target.md", orphans)
 
 
+class DeadLinkCandidatesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.wiki = root / "wiki"
+        (self.wiki / "pages").mkdir(parents=True)
+        (self.wiki / "inbox").mkdir()
+        for name, value in {"ROOT": root, "WIKI_DIR": self.wiki}.items():
+            patcher = mock.patch.object(wiki_tool, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_percent_encoded_link_to_an_existing_file_is_not_dead(self) -> None:
+        (self.wiki / "inbox" / "My Clip.md").write_text("clip\n", encoding="utf-8")
+        (self.wiki / "pages" / "source.md").write_text(
+            "---\ntitle: source\ntype: page\n---\n\n[x](../inbox/My%20Clip.md) and [y](../inbox/Missing%20Clip.md)\n",
+            encoding="utf-8",
+        )
+        targets = [result["target"] for result in wiki_tool.dead_link_candidates()]
+        self.assertEqual(targets, ["../inbox/Missing Clip.md"])
+
+
 class ContentPipelineTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

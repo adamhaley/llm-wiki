@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 WIKI_DIR = ROOT / "wiki"
@@ -664,7 +665,7 @@ def dead_link_candidates() -> list[dict[str, str]]:
                 target = target.strip()
                 if not target or "://" in target or target.startswith("#") or target.lower().startswith("mailto:"):
                     continue
-                target_path = target.split("#", 1)[0].strip()
+                target_path = unquote(target.split("#", 1)[0].strip())
                 if not target_path or not target_path.lower().endswith(".md"):
                     continue
                 resolved = (base / target_path).resolve()
