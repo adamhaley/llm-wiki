@@ -183,6 +183,66 @@ class OrphanCandidatesTest(unittest.TestCase):
         orphans = {orphan["path"] for orphan in wiki_tool.orphan_candidates()}
         self.assertNotIn("wiki/pages/target.md", orphans)
 
+    def test_a_link_from_a_project_session_log_counts_as_inbound(self) -> None:
+        self.write_page("target", "Nothing links out from here.")
+        log_dir = self.wiki / "projects" / "demo" / "session-logs"
+        log_dir.mkdir(parents=True)
+        (log_dir / "2020-01-01.md").write_text("- Wrote [[target]].\n", encoding="utf-8")
+        orphans = {orphan["path"] for orphan in wiki_tool.orphan_candidates()}
+        self.assertNotIn("wiki/pages/target.md", orphans)
+
+
+class CrossLinkCandidatesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.wiki = root / "wiki"
+        (self.wiki / "pages").mkdir(parents=True)
+        for name, value in {"ROOT": root, "WIKI_DIR": self.wiki}.items():
+            patcher = mock.patch.object(wiki_tool, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.write_page("widget-guide", "Widget Guide", "Target page.")
+
+    def write_page(self, slug: str, title: str, body: str) -> None:
+        (self.wiki / "pages" / f"{slug}.md").write_text(f"---\ntitle: {title}\ntype: page\n---\n\n{body}\n", encoding="utf-8")
+
+    def sources(self) -> set[str]:
+        return {candidate["source"] for candidate in wiki_tool.cross_link_candidates()}
+
+    def test_a_mention_without_a_link_is_a_candidate(self) -> None:
+        self.write_page("plain", "Plain", "Read the Widget Guide today.")
+        self.assertEqual(self.sources(), {"wiki/pages/plain.md"})
+
+    def test_a_note_already_linking_to_the_target_is_skipped(self) -> None:
+        self.write_page("by-path", "By Path", "Read the Widget Guide ([guide](widget-guide.md)).")
+        self.write_page("by-name", "By Name", "Read the Widget Guide, see [[widget-guide]].")
+        self.assertEqual(self.sources(), set())
+
+
+class DeadLinkCandidatesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.wiki = root / "wiki"
+        (self.wiki / "pages").mkdir(parents=True)
+        (self.wiki / "inbox").mkdir()
+        for name, value in {"ROOT": root, "WIKI_DIR": self.wiki}.items():
+            patcher = mock.patch.object(wiki_tool, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_percent_encoded_link_to_an_existing_file_is_not_dead(self) -> None:
+        (self.wiki / "inbox" / "My Clip.md").write_text("clip\n", encoding="utf-8")
+        (self.wiki / "pages" / "source.md").write_text(
+            "---\ntitle: source\ntype: page\n---\n\n[x](../inbox/My%20Clip.md) and [y](../inbox/Missing%20Clip.md)\n",
+            encoding="utf-8",
+        )
+        targets = [result["target"] for result in wiki_tool.dead_link_candidates()]
+        self.assertEqual(targets, ["../inbox/Missing Clip.md"])
+
 
 class ContentPipelineTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -245,6 +305,15 @@ class ContentPipelineTest(unittest.TestCase):
         self.assertEqual(self.frontmatter("output", "fanned", "x-thread")["channel"], "x-thread")
         self.assertEqual(self.frontmatter("draft", "fanned")["status"], "ready")
 
+    def test_content_promote_links_the_previous_stage_to_the_new_note_once(self) -> None:
+        self.run_cli("content", "new", "--slug", "linked")
+        self.run_cli("content", "promote", "--slug", "linked", "--to", "draft")
+        self.run_cli("content", "promote", "--slug", "linked", "--to", "output", "--channel", "blog")
+        idea = wiki_tool.content_path("idea", "linked").read_text(encoding="utf-8")
+        draft = wiki_tool.content_path("draft", "linked").read_text(encoding="utf-8")
+        self.assertEqual(idea.count("Draft: [linked](../drafts/linked.md)"), 1)
+        self.assertIn("Output: [linked--blog](../output/linked--blog.md)", draft)
+
     def test_content_promote_never_walks_a_status_backwards(self) -> None:
         self.run_cli("content", "new", "--slug", "shelved-one")
         idea_path = wiki_tool.content_path("idea", "shelved-one")
@@ -281,6 +350,15 @@ class ContentPipelineTest(unittest.TestCase):
         self.write_idea("stalled", "developing", updated="2000-01-01")
         problems = wiki_tool.content_problems(wiki_tool.content_items(), stale_days=30)
         self.assertTrue(any("idle since 2000-01-01" in problem for problem in problems))
+
+    def test_lint_reports_a_content_idea_with_no_frontmatter(self) -> None:
+        wiki_tool.content_path("idea", "bare").write_text("# Just a heading\n", encoding="utf-8")
+        with self.assertRaisesRegex(wiki_tool.WikiError, "status `\\(missing\\)`"):
+            self.run_cli("lint")
+
+    def test_lint_passes_an_idle_developing_idea(self) -> None:
+        self.write_idea("stalled", "developing", updated="2000-01-01")
+        self.assertEqual(self.run_cli("lint"), 0)
 
     def test_content_status_accepts_everything_the_commands_produce(self) -> None:
         self.run_cli("content", "new", "--slug", "clean-one")

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 WIKI_DIR = ROOT / "wiki"
@@ -503,9 +504,11 @@ def orphan_candidates() -> list[dict[str, str]]:
     for relative in inbound_counts:
         stem_to_relative.setdefault(Path(relative).stem.lower(), relative)
 
-    for note in notes:
-        body = note_body(note.path)
-        base = note.path.parent
+    # Project session logs and plans aren't catalog notes, but their links still count.
+    source_paths = [note.path for note in notes] + sorted((WIKI_DIR / "projects").rglob("*.md"))
+    for source_path in source_paths:
+        body = note_body(source_path)
+        base = source_path.parent
         for _, target in link_pattern.findall(body):
             if "://" in target or target.startswith("#"):
                 continue
@@ -521,7 +524,7 @@ def orphan_candidates() -> list[dict[str, str]]:
             if not key or key not in stem_to_relative:
                 continue
             relative = stem_to_relative[key]
-            if relative == note.path.relative_to(WIKI_DIR).as_posix():
+            if relative == source_path.relative_to(WIKI_DIR).as_posix():
                 continue
             inbound_counts[relative] += 1
 
@@ -571,6 +574,12 @@ def cross_link_candidates(max_per_file: int = 25) -> list[dict[str, str]]:
     results: list[dict[str, str]] = []
     for source in notes:
         body = note_body(source.path)
+        linked_paths = {
+            (source.path.parent / unquote(target.split("#", 1)[0].strip())).resolve()
+            for _, target in MARKDOWN_LINK_PATTERN.findall(body)
+            if "://" not in target
+        }
+        linked_stems = {target.strip().lower() for target in WIKILINK_TARGET_PATTERN.findall(body)}
         found_targets: set[str] = set()
         per_file = 0
         in_fence = False
@@ -587,6 +596,8 @@ def cross_link_candidates(max_per_file: int = 25) -> list[dict[str, str]]:
                 matched_text = match.group(1)
                 target_note, canonical_name = targets[matched_text.lower()]
                 if target_note.rel_path == source.rel_path:
+                    continue
+                if target_note.path.resolve() in linked_paths or target_note.path.stem.lower() in linked_stems:
                     continue
                 dedup_key = target_note.rel_path
                 if dedup_key in found_targets:
@@ -664,7 +675,7 @@ def dead_link_candidates() -> list[dict[str, str]]:
                 target = target.strip()
                 if not target or "://" in target or target.startswith("#") or target.lower().startswith("mailto:"):
                     continue
-                target_path = target.split("#", 1)[0].strip()
+                target_path = unquote(target.split("#", 1)[0].strip())
                 if not target_path or not target_path.lower().endswith(".md"):
                     continue
                 resolved = (base / target_path).resolve()
@@ -913,6 +924,9 @@ def command_lint(_: argparse.Namespace) -> int:
             tags = note.frontmatter.get("tags", [])
             if isinstance(tags, list) and "source" not in tags:
                 errors.append(f"{note.rel_path}: source notes should include the `source` tag")
+
+    # Structural checks only: an idle idea is a nudge for `content status`, not a lint failure.
+    errors.extend(content_problems(content_items(), stale_days=None))
 
     if errors:
         raise WikiError("\n".join(errors))
@@ -1509,10 +1523,10 @@ def content_items() -> list[ContentItem]:
     return items
 
 
-def content_problems(items: list[ContentItem], stale_days: int) -> list[str]:
+def content_problems(items: list[ContentItem], stale_days: int | None) -> list[str]:
+    """Structural problems, plus idle developing ideas unless stale_days is None."""
     problems: list[str] = []
     idea_slugs = {item.slug for item in items if item.stage == "idea"}
-    cutoff = date.fromisoformat(TODAY) - timedelta(days=stale_days)
 
     for item in sorted(items, key=lambda entry: entry.note.rel_path):
         note, stage = item.note, item.stage
@@ -1543,8 +1557,9 @@ def content_problems(items: list[ContentItem], stale_days: int) -> list[str]:
             problems.append(f"{item.note.rel_path}: status `drafted` but no draft for slug `{item.slug}`")
             continue
         # `raw` is the idea bank and may sit indefinitely; only in-flight ideas go stale.
-        if status != "developing":
+        if status != "developing" or stale_days is None:
             continue
+        cutoff = date.fromisoformat(TODAY) - timedelta(days=stale_days)
         touched = str(item.note.frontmatter.get("updated") or item.note.frontmatter.get("created") or "").strip()
         try:
             if date.fromisoformat(touched) < cutoff:
@@ -1657,13 +1672,20 @@ def command_content_promote(args: argparse.Namespace) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     write_text_atomic(path, content_note_text(stage, slug, title, project=project, channel=channel))
 
+    # Link forward from the previous stage, mirroring the back-link in content_note_text.
+    link = f"[{path.stem}](../{path.parent.name}/{path.name})"
+    forward_line = f"{stage.capitalize()}: {link}"
+    updated_text = previous_text if link in previous_text else previous_text.rstrip("\n") + f"\n\n{forward_line}\n"
+
     # Advance the previous stage, but never walk a status backwards.
     advanced = ADVANCED_STATUS[previous_stage]
     current = str(previous_frontmatter.get("status") or "").strip()
     order = CONTENT_STATUSES[previous_stage]
     if current in order and order.index(advanced) > order.index(current):
-        write_text_atomic(previous_path, set_frontmatter_value(previous_text, "status", advanced))
+        updated_text = set_frontmatter_value(updated_text, "status", advanced)
         print(f"{previous_stage}_status={advanced} file={repo_relative(previous_path)}")
+    if updated_text != previous_text:
+        write_text_atomic(previous_path, updated_text)
     print(f"content_promote={repo_relative(path)}")
     return 0
 
