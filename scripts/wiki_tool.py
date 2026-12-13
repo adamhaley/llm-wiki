@@ -1657,13 +1657,20 @@ def command_content_promote(args: argparse.Namespace) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     write_text_atomic(path, content_note_text(stage, slug, title, project=project, channel=channel))
 
+    # Link forward from the previous stage, mirroring the back-link in content_note_text.
+    link = f"[{path.stem}](../{path.parent.name}/{path.name})"
+    forward_line = f"{stage.capitalize()}: {link}"
+    updated_text = previous_text if link in previous_text else previous_text.rstrip("\n") + f"\n\n{forward_line}\n"
+
     # Advance the previous stage, but never walk a status backwards.
     advanced = ADVANCED_STATUS[previous_stage]
     current = str(previous_frontmatter.get("status") or "").strip()
     order = CONTENT_STATUSES[previous_stage]
     if current in order and order.index(advanced) > order.index(current):
-        write_text_atomic(previous_path, set_frontmatter_value(previous_text, "status", advanced))
+        updated_text = set_frontmatter_value(updated_text, "status", advanced)
         print(f"{previous_stage}_status={advanced} file={repo_relative(previous_path)}")
+    if updated_text != previous_text:
+        write_text_atomic(previous_path, updated_text)
     print(f"content_promote={repo_relative(path)}")
     return 0
 

@@ -245,6 +245,15 @@ class ContentPipelineTest(unittest.TestCase):
         self.assertEqual(self.frontmatter("output", "fanned", "x-thread")["channel"], "x-thread")
         self.assertEqual(self.frontmatter("draft", "fanned")["status"], "ready")
 
+    def test_content_promote_links_the_previous_stage_to_the_new_note_once(self) -> None:
+        self.run_cli("content", "new", "--slug", "linked")
+        self.run_cli("content", "promote", "--slug", "linked", "--to", "draft")
+        self.run_cli("content", "promote", "--slug", "linked", "--to", "output", "--channel", "blog")
+        idea = wiki_tool.content_path("idea", "linked").read_text(encoding="utf-8")
+        draft = wiki_tool.content_path("draft", "linked").read_text(encoding="utf-8")
+        self.assertEqual(idea.count("Draft: [linked](../drafts/linked.md)"), 1)
+        self.assertIn("Output: [linked--blog](../output/linked--blog.md)", draft)
+
     def test_content_promote_never_walks_a_status_backwards(self) -> None:
         self.run_cli("content", "new", "--slug", "shelved-one")
         idea_path = wiki_tool.content_path("idea", "shelved-one")
