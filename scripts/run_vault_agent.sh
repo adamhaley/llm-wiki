@@ -61,7 +61,7 @@ Adam sent the instruction below, from his phone or through a scheduled job he se
 - Follow the vault's conventions: frontmatter, project routing under wiki/projects/, and python3 scripts/wiki_tool.py for to-dos, plan status, content and logging wherever it has a command.
 - Check what exists before creating anything (python3 scripts/wiki_tool.py search-catalog --query "<terms>"), and prefer updating an existing note to making a near-duplicate.
 - You can read wiki/journal/ but not edit it: it is Adam's own writing.
-- If the instruction needs anything outside the vault (code in another repo, a server, money, sending a message or email), don't attempt it. Write a plan in the right project's plans/ folder, or add a to-do, and say so.
+- If the instruction needs anything outside the vault (code in another repo, a server, money, sending a message or email), don't attempt it. Write a plan in the right project's plans/ folder, or add a step to that project's open plan, and say so. Add to wiki/todo.md only if Adam's instruction asks for a to-do.
 - If the instruction is ambiguous, make the most reasonable reading, do it, and state the assumption in your summary.
 - When done, run python3 scripts/wiki_tool.py build and lint, and fix any lint problem in files you touched.
 
