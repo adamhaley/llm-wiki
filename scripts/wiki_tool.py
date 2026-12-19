@@ -1143,6 +1143,9 @@ def add_todo_item(text: str, item_text: str) -> str:
                 insert_after = index
     if insert_after is None:
         raise WikiError("todo.md has no checklist items to anchor to")
+    # Indented lines (an agent's ❓ question, Adam's A: answer) belong to the item above them.
+    while insert_after + 1 < len(lines) and lines[insert_after + 1][:1] in (" ", "\t") and lines[insert_after + 1].strip():
+        insert_after += 1
     lines.insert(insert_after + 1, f"- [ ] {item_text}")
     return "\n".join(lines)
 
@@ -1165,10 +1168,19 @@ def archive_todo_items(text: str, as_of: date, include_undated: bool = False) ->
     remaining: list[str] = []
     archived: list[str] = []
     newly_dated = 0
+    following: list[str] = remaining  # where an indented line under the last item goes
 
     for line in text.split("\n"):
+        if line[:1] in (" ", "\t") and line.strip():
+            # An item's indented lines (questions, answers, notes) move with it.
+            if following is archived:
+                archived[-1] += "\n" + line
+            else:
+                following.append(line)
+            continue
         if not line.startswith("- [x] "):
             remaining.append(line)
+            following = remaining
             continue
 
         match = re.search(r" — completed(?: by)?: (\d{4}-\d{2}-\d{2})$", line)
@@ -1186,8 +1198,10 @@ def archive_todo_items(text: str, as_of: date, include_undated: bool = False) ->
 
         if should_archive:
             archived.append(line)
+            following = archived
         else:
             remaining.append(line)
+            following = remaining
 
     return "\n".join(remaining), archived, newly_dated
 
@@ -1351,7 +1365,8 @@ PICKUP_ANSWER_RE = re.compile(r"^\s+- A:\s*\S")
 
 
 def pickup_items(path: Path) -> list[dict[str, Any]]:
-    """Unchecked PICKUP.md items, each with the agent's questions that no `A:` line answers yet.
+    """Unchecked items of PICKUP.md or todo.md, each with the agent's questions that no `A:` line
+    answers yet.
 
     The daily triage agent asks under an item as `  - ❓ (agent, YYYY-MM-DD): question`; Adam
     answers with an indented `  - A: answer` after it. An item with an open question waits."""
@@ -1376,8 +1391,9 @@ def pickup_items(path: Path) -> list[dict[str, Any]]:
     return items
 
 
-def command_pickup(_: argparse.Namespace) -> int:
-    print(json.dumps(pickup_items(WIKI_DIR / "PICKUP.md")))
+def command_pickup(args: argparse.Namespace) -> int:
+    path = TODO_PATH if getattr(args, "file", "pickup") == "todo" else WIKI_DIR / "PICKUP.md"
+    print(json.dumps(pickup_items(path)))
     return 0
 
 
@@ -1426,8 +1442,10 @@ def digest_data(as_of: date) -> dict[str, Any]:
     return {
         "date": as_of.isoformat(),
         "pickup": unchecked_items(WIKI_DIR / "PICKUP.md"),
+        # The triage agent's unanswered questions, from PICKUP.md and then todo.md.
         "pickup_questions": [{"item": item["text"], **question}
-                             for item in pickup_items(WIKI_DIR / "PICKUP.md") for question in item["open_questions"]],
+                             for path in (WIKI_DIR / "PICKUP.md", TODO_PATH)
+                             for item in pickup_items(path) for question in item["open_questions"]],
         "research": {"answered": answered, "failed": failed},
         # Most recently active first: the digest is about current projects.
         "projects": sorted(projects.values(), key=lambda project: project["last_activity"] or "", reverse=True),
@@ -1829,7 +1847,9 @@ def build_parser() -> argparse.ArgumentParser:
     content_promote_parser.add_argument("--channel", help="output only, e.g. newsletter / x-thread / blog")
 
     subparsers.add_parser("digest", help="print outstanding todos, plans and research as JSON for the daily email")
-    subparsers.add_parser("pickup", help="print unchecked PICKUP.md items and their unanswered agent questions as JSON")
+    pickup_parser = subparsers.add_parser(
+        "pickup", help="print unchecked PICKUP.md (or todo.md) items and their unanswered agent questions as JSON")
+    pickup_parser.add_argument("--file", choices=("pickup", "todo"), default="pickup")
     research_parser = subparsers.add_parser("research")
     research_subparsers = research_parser.add_subparsers(dest="action", required=True)
     research_pending_parser = research_subparsers.add_parser("pending", help="print waiting research notes as JSON")

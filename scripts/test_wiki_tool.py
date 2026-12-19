@@ -114,6 +114,34 @@ class WikiToolEditTest(unittest.TestCase):
         self.assertEqual(archived_next, ["- [x] beta: already done — completed by: 2026-10-11"])
         self.assertIn("- [ ] alpha: first thing", next_sweep)
 
+    def test_todo_add_keeps_an_items_question_attached_to_it(self) -> None:
+        text = self.todo.read_text().replace(
+            "- [ ] alpha: second thing\n",
+            "- [ ] alpha: second thing\n  - ❓ (agent, 2020-01-01): Still needed?\n  - A: yes\n")
+        self.todo.write_text(text, encoding="utf-8")
+        self.run_cli("todo", "add", "--text", "alpha: third thing")
+        self.assertIn("  - ❓ (agent, 2020-01-01): Still needed?\n  - A: yes\n- [ ] alpha: third thing",
+                      self.todo.read_text())
+
+    def test_todo_archive_moves_an_items_indented_lines_with_it(self) -> None:
+        text = (TODO + "- [x] old — completed: 2026-10-04\n  - ❓ (agent, 2026-10-01): Done?\n  - A: yes\n"
+                "- [ ] open\n  - ❓ (agent, 2026-10-10): Which repo?\n")
+
+        remaining, archived, _ = wiki_tool.archive_todo_items(text, date(2026, 10, 11))
+
+        self.assertEqual(archived, ["- [x] old — completed: 2026-10-04\n  - ❓ (agent, 2026-10-01): Done?\n  - A: yes"])
+        self.assertIn("- [ ] open\n  - ❓ (agent, 2026-10-10): Which repo?", remaining)
+        self.assertNotIn("Done?", remaining)
+
+    def test_digest_lists_todo_questions_after_pickup_questions(self) -> None:
+        (self.wiki / "PICKUP.md").write_text("- [ ] p\n  - ❓ (agent, 2020-01-02): P?\n", encoding="utf-8")
+        self.todo.write_text(self.todo.read_text().replace(
+            "- [ ] alpha: first thing\n", "- [ ] alpha: first thing\n  - ❓ (agent, 2020-01-03): T?\n"), encoding="utf-8")
+
+        questions = wiki_tool.digest_data(date(2020, 1, 4))["pickup_questions"]
+
+        self.assertEqual([(q["item"], q["question"]) for q in questions], [("p", "P?"), ("alpha: first thing", "T?")])
+
     def test_todo_archive_command_preserves_open_items_and_original_completed_text(self) -> None:
         self.run_cli("todo", "archive", "--include-undated")
 
