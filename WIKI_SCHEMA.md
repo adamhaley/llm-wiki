@@ -261,7 +261,7 @@ crm_sync_status: local-only
 
 Use the body for relationship context, history, judgment, and nuance. Use frontmatter for fields that may later sync cleanly to a database. Do not invent contact details; leave unknown fields explicit until verified.
 
-The markdown CRM notes are the context layer; adamhaley-com's `Client` database is the operational structured layer. `scripts/import_crm_clients.py` performs a one-way sync (`wiki/crm/*.md` → `POST /api/clients`), matching records on `source: second_brain_crm` + `source_external_id: {note filename}`. On conflict the database wins: the sync only fills fields the Client record doesn't already have a value for, never overwrites one — so a value edited directly in the Laravel admin for a field the vault also sets will not be clobbered by the next sync. See `wiki/pages/crm-database-pipeline.md` for the full pipeline.
+The markdown CRM notes are the context layer; adamhaley-com's `Client` database is the operational structured layer. `scripts/import_crm_clients.py` performs a one-way sync (`wiki/crm/*.md` → `POST /api/clients`), matching records on `source: second_brain_crm` + `source_external_id: {note filename}`. Notes tagged `not-client` (personal or job-search contacts) are skipped. On conflict the database wins: the sync only fills fields the Client record doesn't already have a value for, never overwrites one — so a value edited directly in the Laravel admin for a field the vault also sets will not be clobbered by the next sync. See `wiki/pages/crm-database-pipeline.md` for the full pipeline.
 
 ## Ingest Workflow
 
