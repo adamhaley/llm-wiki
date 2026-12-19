@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Daily triage: works through wiki/PICKUP.md and sweeps wiki/todo.md with the vault agent.
-# PICKUP items get done, planned or asked about; the to-do sweep only ever shrinks the list
-# (closes what the vault shows is done, merges duplicates, asks about the rest). Run by the n8n
+# Daily triage: works through wiki/PICKUP.md and sweeps wiki/todo.md and the open plans with
+# the vault agent. PICKUP items get done, planned or asked about; the to-do and plan sweeps only
+# ever shrink the lists (close what the vault shows is done, merge duplicates, ask about the rest). Run by the n8n
 # workflow "LLM Wiki Pickup Triage" before the daily digest; see WIKI_SCHEMA.md > Pickup Triage (n8n).
 #
 # Prints "skip: ..." when there's nothing to do; otherwise the vault agent's output, the open
-# to-do count before and after, and the questions asked today. Exit codes are
+# to-do and plan counts before and after, and the questions asked today. Exit codes are
 # run_vault_agent.sh's (75: it was busy).
 set -euo pipefail
 
@@ -32,16 +32,22 @@ movable() {
 open_todos() {
   python3 scripts/wiki_tool.py pickup --file todo | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'
 }
+# Open plans as the digest counts them (planned, ready, in-progress).
+open_plans() {
+  python3 scripts/wiki_tool.py digest |
+    python3 -c 'import json, sys; print(sum(len(p["plans"]) for p in json.load(sys.stdin)["projects"]))'
+}
 PICKUP_MOVABLE="$(movable pickup)"
 TODO_MOVABLE="$(movable todo)"
-if [[ "$PICKUP_MOVABLE" -eq 0 && "$TODO_MOVABLE" -eq 0 ]]; then
-  echo "skip: no pickup items or to-dos to act on"
+PLANS_BEFORE="$(open_plans)"
+if [[ "$PICKUP_MOVABLE" -eq 0 && "$TODO_MOVABLE" -eq 0 && "$PLANS_BEFORE" -eq 0 ]]; then
+  echo "skip: no pickup items, to-dos or open plans to act on"
   exit 0
 fi
 
 TODAY="$(date +%Y-%m-%d)"
 TODOS_BEFORE="$(open_todos)"
-INSTRUCTION="Daily triage, two parts. Do part 1 first; give part 2 the rest of your time."
+INSTRUCTION="Daily triage, three parts. Do them in order; give parts 2 and 3 the rest of your time."
 
 if [[ "$PICKUP_MOVABLE" -gt 0 ]]; then
   read -r -d '' PART1 <<TRIAGE || true
@@ -89,14 +95,27 @@ SWEEP
 $PART2"
 fi
 
+if [[ "$PLANS_BEFORE" -gt 0 ]]; then
+  read -r -d '' PART3 <<PLANS || true
+Part 3: plan sweep. Open plans (status planned, ready or in-progress, in wiki/projects/*/plans/ and type: plan pages in wiki/pages/) pile up after the work is finished elsewhere, e.g. a pull request merged in GitHub or a session that never marked the plan done. Run python3 scripts/wiki_tool.py digest to list them.
+
+- Done already: if the plan's own body, a session log, a closed to-do or another note shows all of its work was finished, run python3 scripts/wiki_tool.py plan set-status --project <slug> --plan <the plan's file name without .md> --status done --note "<what shows it, with a link>". If it says the plan has no Status line, run it again without --note. For a plan in wiki/pages/, change its frontmatter status to done.
+- Maybe done: if it looks finished but the vault doesn't prove every step, don't change it. List it in your summary (at most 5) so Adam can confirm with "vault mark <plan> done".
+- Never set any other status, and never touch a plan's body beyond the Status line. In particular never set ready: that hands a plan to the coding agent, and only Adam does that. A plan that is ready stays ready unless it is already done.
+PLANS
+  INSTRUCTION="$INSTRUCTION
+
+$PART3"
+fi
+
 INSTRUCTION="$INSTRUCTION
 
-Your summary: one line per pickup item you touched, then one line per to-do you closed or merged (first few words and why), then the number of questions you asked."
+Your summary: one line per pickup item you touched, then one line per to-do you closed or merged (first few words and why), then one line per plan you marked done, then up to 5 plans that may be done, then the number of questions you asked."
 
 STATUS=0
 "$SCRIPT_DIR/run_vault_agent.sh" "$(printf "%s" "$INSTRUCTION" | base64 | tr -d '\n')" || STATUS=$?
 
-printf "\nOpen to-dos: %s -> %s\n" "$TODOS_BEFORE" "$(open_todos)"
+printf "\nOpen to-dos: %s -> %s\nOpen plans: %s -> %s\n" "$TODOS_BEFORE" "$(open_todos)" "$PLANS_BEFORE" "$(open_plans)"
 
 QUESTIONS="$(for list in pickup todo; do python3 scripts/wiki_tool.py pickup --file "$list"; done | TODAY="$TODAY" python3 -c '
 import json, os, sys

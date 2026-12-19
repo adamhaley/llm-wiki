@@ -383,12 +383,13 @@ The script takes a lock (a second message while one runs gets "still running", e
 
 ## Pickup Triage (n8n)
 
-`scripts/run_pickup_triage.sh` works through `wiki/PICKUP.md` and sweeps `wiki/todo.md` every morning, so items don't go stale waiting for an interactive session. It skips when either list was edited in the last `PICKUP_MIN_AGE_MINUTES` (default 10, so a half-typed item isn't picked up) or when every unchecked item in both is waiting on Adam's answer (`python3 scripts/wiki_tool.py pickup [--file todo]` lists items with their unanswered questions). Otherwise it runs `run_vault_agent.sh` (same lock, snapshot, fence and log line, with a 25-minute timeout) with a fixed two-part instruction:
+`scripts/run_pickup_triage.sh` works through `wiki/PICKUP.md` and sweeps `wiki/todo.md` and the open plans every morning, so items don't go stale waiting for an interactive session. It skips when either list was edited in the last `PICKUP_MIN_AGE_MINUTES` (default 10, so a half-typed item isn't picked up) or when there are no open plans and every unchecked item in both lists is waiting on Adam's answer (`python3 scripts/wiki_tool.py pickup [--file todo]` lists items with their unanswered questions). Otherwise it runs `run_vault_agent.sh` (same lock, snapshot, fence and log line, with a 25-minute timeout) with a fixed three-part instruction:
 
 1. **Pickup:** finish vault-only items and check them off with a `Done YYYY-MM-DD by the pickup agent` line; turn work outside the vault into a plan (status `planned`) linked under the item; ask one short `❓` question where only Adam can decide; act on `A:` answers.
 2. **To-do sweep:** only ever shrinks `todo.md`. It closes items that the vault shows are done (session logs, finished plans, the archive), with a note naming the evidence; merges duplicates; finishes small vault-only items; acts on `A:` answers (done or drop closes, keep leaves the item and stops the asking); and asks at most `TODO_SWEEP_MAX_QUESTIONS` (default 5) `Done, drop or keep?`-style questions about items that look finished or stale but aren't proven. It never adds a to-do or a note, and never sets a plan's status except to `done`. Setting `ready`, which hands a plan to the coding agent, stays Adam's call.
+3. **Plan sweep:** marks open plans (`planned`, `ready`, `in-progress`) `done` when the vault shows all their work finished, such as a pull request merged outside a session, with a Status note naming the evidence. It lists up to 5 plans that may be done for Adam to confirm (`vault mark <plan> done`), and changes no other status.
 
-It prints the agent's summary, the open to-do count before and after, and the questions asked today.
+It prints the agent's summary, the open to-do and plan counts before and after, and the questions asked today.
 
 The n8n workflow **LLM Wiki Pickup Triage** runs it at 6:30 Los Angeles time, before the 7:00 digest (which shows the open questions from both lists in **Needs you**), over the same SSH credential as research, and sends the result on Telegram (AHMediaBOT) when it did anything. Adam can answer in Obsidian or by Telegram (`vault answer the pickup question about X: ...`).
 
