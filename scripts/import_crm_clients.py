@@ -23,7 +23,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CRM_DIR = REPO_ROOT / "wiki" / "crm"
-SKIP = {"index.md", "README.md", "cassio.md"}  # cassio is a personal contact, not a business client
+SKIP = {"index.md", "README.md"}
+# Notes tagged not-client (personal or job-search contacts) stay out of the client database.
+# A tag, not a list of filenames here, so contacts' names stay out of this public repo.
+SKIP_TAG = "not-client"
 
 
 def load_env(path: Path) -> dict:
@@ -103,6 +106,8 @@ for path in sorted(CRM_DIR.glob("*.md")):
     if path.name in SKIP:
         continue
     fm = parse_frontmatter(path.read_text())
+    if SKIP_TAG in (fm.get("tags") or []):
+        continue
     slug = path.stem
 
     location = fm.get("location", "unknown")
