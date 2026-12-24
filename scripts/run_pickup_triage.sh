@@ -78,13 +78,14 @@ Part 2: to-do sweep. Shrink wiki/todo.md. Adam's open to-dos keep growing; this 
 
 Hard rules:
 - Never add a to-do, never create a plan or any other note, and never set a plan's status to anything but done. In particular never set ready: that hands a plan to the coding agent, and only Adam does that.
-- Never close an item just because it looks old or unimportant. Close it only on evidence in the vault, or on Adam's answer.
+- Never close an item just because it looks old or unimportant. Close it only on evidence in the vault, on Adam's answer, or under the cold prospect rule below.
 - Leave alone any item with a ❓ question that has no "A:" answer under it.
-- Keep Adam's wording. Edit only the items' own lines and the lines under them.
+- Keep Adam's wording. Edit only the items' own lines and the lines under them (plus a prospect's existing entry, under the cold prospect rule).
 
 For each open item:
 - Done already: if a session log (wiki/projects/*/session-logs/), a plan marked done, wiki/todo-archive.md or another note shows the work was finished, close it with python3 scripts/wiki_tool.py todo check --match "<unique substring>" --note "done per <link to the evidence>". If the evidence is a finished plan still marked open, also run python3 scripts/wiki_tool.py plan set-status ... --status done.
 - Duplicate: if two items ask for the same thing, keep the clearer one, fold any detail only the other has into the kept item's line, and close the other with --note "merged into: <first words of the kept item>".
+- Cold prospect: if the item is about contacting one business or person who hasn't replied or booked (a call, a bounced email, a follow-up), it belongs in the campaign's prospect list, not here. Don't ask about it. Make sure that list, in the project's folder, has the item's details (add any that are missing to the prospect's existing entry), then close the item with --note "cold prospect: kept in <link to the list>". If the prospect isn't in any list, leave the item open. Someone who replied or booked is a real lead: leave their item alone. So is a campaign's own single dated item, e.g. "call batch 1 on 2027-01-05".
 - Vault-only and small: if the item can be finished entirely inside wiki/ in a few minutes (no code, server, money, phone or message), do it and close it with a note saying what you did.
 - Answered: if an "A:" line answers an earlier question, act on it. Done, drop or similar: close it with --note "Adam: <answer>". Keep: leave the item open and don't ask about it again. Anything else: apply it to the item, editing its line if the answer changes the task.
 - Unsure: if an item looks finished, obsolete, past its date or no longer worth doing, but the vault doesn't prove it, add one indented line under it: "  - ❓ (agent, $TODAY): <short question>". Make it answerable in a word or two from a phone, e.g. "Done, drop or keep?". Ask at most $TODO_SWEEP_MAX_QUESTIONS questions in this run; pick the items most likely to close.
