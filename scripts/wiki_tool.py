@@ -1228,6 +1228,48 @@ def set_plan_status(text: str, status: str, note: str | None) -> str:
     raise WikiError("plan has no `**Status:**` line to apply --note to")
 
 
+CHECKBOX_RE = re.compile(r"(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s+)(.*)")
+LIST_ITEM_RE = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
+
+
+def tick_plan_items(text: str, items: list[str]) -> tuple[str, int, list[str]]:
+    """Tick the open checkbox items with exactly this text (an item's indented continuation
+    lines are part of it, whitespace collapsed). Returns the text, how many were ticked, and
+    the items not found exactly once; one that is already ticked is neither."""
+    lines = text.split("\n")
+    boxes: list[tuple[int, bool, list[str]]] = []
+    current = None
+    for index, line in enumerate(lines):
+        match = CHECKBOX_RE.match(line)
+        if match:
+            current = [match.group(4)]
+            boxes.append((index, match.group(2) == " ", current))
+        elif current and line[:1].isspace() and line.strip() and not LIST_ITEM_RE.match(line):
+            current.append(line)
+        else:
+            current = None
+    ticked, missing = 0, []
+    for item in items:
+        wanted = " ".join(item.split())
+        hits = [(index, is_open) for index, is_open, parts in boxes if " ".join(" ".join(parts).split()) == wanted]
+        if len(hits) != 1:
+            missing.append(item)
+        elif hits[0][1]:
+            lines[hits[0][0]] = CHECKBOX_RE.sub(r"\1x\3\4", lines[hits[0][0]], count=1)
+            ticked += 1
+    return "\n".join(lines), ticked, missing
+
+
+def decode_items(encoded: str) -> list[str]:
+    try:
+        items = json.loads(base64.b64decode(encoded, validate=True))
+    except ValueError as error:   # bad base64, UTF-8 or JSON
+        raise WikiError(f"--tick-b64 is not base64 JSON: {error}") from error
+    if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
+        raise WikiError("--tick-b64 must be a JSON list of strings")
+    return items
+
+
 def command_todo(args: argparse.Namespace) -> int:
     if not TODO_PATH.exists():
         raise WikiError("wiki/todo.md does not exist")
@@ -1279,7 +1321,12 @@ def command_plan(args: argparse.Namespace) -> int:
     path = WIKI_DIR / "projects" / args.project / "plans" / f"{args.plan}.md"
     if not path.exists():
         raise WikiError(f"no such plan: {repo_relative(path)}")
-    write_text_atomic(path, set_plan_status(path.read_text(encoding="utf-8"), args.status, args.note))
+    text = set_plan_status(path.read_text(encoding="utf-8"), args.status, args.note)
+    if args.tick_b64:
+        text, ticked, missing = tick_plan_items(text, decode_items(args.tick_b64))
+        # An item reworded since the agent planned it must not stop the status change.
+        print(f"plan_ticked={ticked} not_found={json.dumps(missing, ensure_ascii=False)}")
+    write_text_atomic(path, text)
     print(f"plan_status={args.status} file={repo_relative(path)}")
     return 0
 
@@ -1820,6 +1867,7 @@ def build_parser() -> argparse.ArgumentParser:
                                     help="plan file name without .md: YYYY-MM-DD or YYYY-MM-DD-slug")
     plan_status_parser.add_argument("--status", required=True, choices=PLAN_STATUSES)
     plan_status_parser.add_argument("--note", help="replaces the body's **Status:** line text")
+    plan_status_parser.add_argument("--tick-b64", help="checkbox items to tick: a base64 JSON list of their exact text")
     plan_list_parser = plan_subparsers.add_parser("list", help="print matching plans as JSON")
     plan_list_parser.add_argument("--status", required=True, choices=PLAN_STATUSES)
     session_log_parser = subparsers.add_parser(

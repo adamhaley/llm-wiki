@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import sys
+import json
+import base64
 import tempfile
 import unittest
 from datetime import date
@@ -180,6 +182,33 @@ class WikiToolEditTest(unittest.TestCase):
             "--status", "in-progress", "--note", "Started.",
         )
         self.assertIn("**Status:** Started.\n\nBody text that must not change.", self.plan.read_text())
+
+    def tick(self, *items: str) -> None:
+        encoded = base64.b64encode(json.dumps(items).encode()).decode()
+        self.run_cli("plan", "set-status", "--project", "demo", "--date", "2020-01-01",
+                     "--status", "planned", "--tick-b64", encoded)
+
+    def test_plan_set_status_ticks_exactly_the_named_items(self) -> None:
+        steps = "- [ ] One → first\n      line two\n- [ ] One\n1. [ ] Numbered\n- [x] Old\n"
+        self.plan.write_text(PLAN + steps, encoding="utf-8")
+        self.tick("One → first line two", "Numbered", "Old")
+        expected = PLAN.replace("updated: 2020-01-01", f"updated: {wiki_tool.TODAY}") + (
+            "- [x] One → first\n      line two\n- [ ] One\n1. [x] Numbered\n- [x] Old\n")
+        self.assertEqual(self.plan.read_text(encoding="utf-8"), expected)
+
+    def test_plan_items_not_found_exactly_once_stay_open_and_the_status_still_changes(self) -> None:
+        self.plan.write_text(PLAN.replace("status: planned", "status: in-progress") + "- [ ] Same\n- [ ] Same\n",
+                             encoding="utf-8")
+        self.tick("Same", "Reworded")
+        self.assertNotIn("[x]", self.plan.read_text())
+        self.assertIn("status: planned", self.plan.read_text())
+
+    def test_plan_tick_rejects_bad_input_and_leaves_the_file_untouched(self) -> None:
+        for encoded in ("not base64!", base64.b64encode(b'"text"').decode()):
+            with self.assertRaises(wiki_tool.WikiError):
+                self.run_cli("plan", "set-status", "--project", "demo", "--date", "2020-01-01",
+                             "--status", "done", "--tick-b64", encoded)
+        self.assertEqual(self.plan.read_text(), PLAN)
 
     def test_plan_set_status_rejects_an_unknown_status(self) -> None:
         with self.assertRaises(wiki_tool.WikiError):
